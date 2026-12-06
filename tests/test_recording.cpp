@@ -2,6 +2,7 @@
 #include <ctime>
 #include <filesystem>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "midicontrol/recording.hpp"
@@ -46,4 +47,15 @@ TEST(recording_path_never_reuses_an_existing_file) {
 TEST(recording_path_missing_folder_gives_empty) {
     auto d = freshDir("missing") / "nope";
     CHECK(mc::recording::reservePath(d.string(), 1763200000).empty());
+}
+
+// BENCH 10.6: the reserved file belongs to the folder's owner (as root it is chowned; as a user it is ours anyway).
+TEST(recording_file_belongs_to_the_folder_owner) {
+    auto d = freshDir("owner");
+    auto a = mc::recording::reservePath(d.string(), 1763200000);
+    CHECK(!a.empty());
+    struct stat ds {}, fs_ {};
+    CHECK(::stat(d.c_str(), &ds) == 0 && ::stat(a.c_str(), &fs_) == 0);
+    CHECK(fs_.st_uid == ds.st_uid);
+    fs::remove_all(d);
 }
