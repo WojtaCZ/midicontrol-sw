@@ -21,6 +21,7 @@ const char* msgTypeName(MsgType type) {
         case MsgType::SIGNAL_STOPPED: return "SIGNAL_STOPPED";
         case MsgType::SIGNAL_ANCHOR: return "SIGNAL_ANCHOR";
         case MsgType::SIGNAL_INFO: return "SIGNAL_INFO";
+        case MsgType::SIGNAL_STARTING: return "SIGNAL_STARTING";
         case MsgType::SET_CURRENT: return "SET_CURRENT";
         case MsgType::GET_STATUS: return "GET_STATUS";
         case MsgType::STATUS_RESP: return "STATUS_RESP";

@@ -39,6 +39,7 @@ std::string idleText(int64_t ms) {
 int supersedeGroup(MsgType t) {
     switch (t) {
         case MsgType::SET_CURRENT: return 1;          // organ SSR on/off
+        case MsgType::SIGNAL_STARTING:                // v3: warm-up before PLAYING
         case MsgType::SIGNAL_PLAYING:
         case MsgType::SIGNAL_RECORDING:
         case MsgType::SIGNAL_STOPPED: return 2;       // remote's playing/recording/stopped state
@@ -50,7 +51,7 @@ int supersedeGroup(MsgType t) {
 
 bool isRemoteSignal(MsgType t) {
     return t == MsgType::SIGNAL_PLAYING || t == MsgType::SIGNAL_RECORDING || t == MsgType::SIGNAL_STOPPED ||
-           t == MsgType::SIGNAL_ANCHOR || t == MsgType::SIGNAL_INFO;
+           t == MsgType::SIGNAL_ANCHOR || t == MsgType::SIGNAL_INFO || t == MsgType::SIGNAL_STARTING;
 }
 
 std::string hexByte(uint8_t b) {
@@ -489,13 +490,12 @@ uint8_t CommHandler::sendWithAckImpl(uint8_t dest, MsgType type, const std::vect
 // last anchor and the resync bookkeeping in step with what went on the wire (an ACK waits for it).
 uint8_t CommHandler::sendRemoteSignalLocked(MsgType type, const std::vector<uint8_t>& payload, bool& registered) {
     const uint8_t pid = sendWithAckImpl(ADDR_REMOTE, type, payload, &registered);
-    if (type == MsgType::SIGNAL_PLAYING) {
-        _remoteMayPlay = true;
+    if (type == MsgType::SIGNAL_PLAYING || type == MsgType::SIGNAL_STOPPED) _startingCode.clear();  // warm-up over
+    if (type == MsgType::SIGNAL_PLAYING || type == MsgType::SIGNAL_STARTING) {
         _lastAnchor.clear();
         _lastSignalInfo.reset();  // flags belong to the song; the PC sends them again after PLAYING
         _signalInfoSent = false;
     } else if (type == MsgType::SIGNAL_RECORDING) {
-        _remoteMayPlay = true;  // the remote shows a recording until an ACKed SIGNAL_STOPPED
         _recordingRemoteSent = true;
     } else if (type == MsgType::SIGNAL_STOPPED) {
         _lastSignalInfo.reset();
@@ -509,6 +509,27 @@ uint8_t CommHandler::sendRemoteSignalLocked(MsgType type, const std::vector<uint
     }
     if (!registered) _remoteDirty = true;  // no link: the remote did not get it
     return pid;
+}
+
+// v3 (owner 2026-12-06): a play that needs the organ warm-up (about 3 s) says so at once, so both screens show
+// "Spoustim" whichever device started it. The signal goes to the remote and the base observes it in transit (also
+// with no remote linked). A linked v2 remote would NAK it: then only a v3 base gets it, sent straight to it.
+// Remembered while the warm-up runs so a resync resends it; PLAYING/STOPPED/a new play end it.
+void CommHandler::signalStarting(const std::string& code) {
+    std::lock_guard<std::mutex> lk(_resyncMutex);
+    _startingCode = code;
+    const std::vector<uint8_t> payload(code.begin(), code.end());
+    if (_remoteLink.load() && peerProtocolVersion(Node::Controller) < 3) {
+        if (peerProtocolVersion(Node::Base) >= 3) sendWithAckImpl(ADDR_BASE, MsgType::SIGNAL_STARTING, payload, nullptr);
+        return;
+    }
+    bool registered = false;
+    sendRemoteSignalLocked(MsgType::SIGNAL_STARTING, payload, registered);
+}
+
+void CommHandler::warmupEnded() {
+    std::lock_guard<std::mutex> lk(_resyncMutex);
+    _startingCode.clear();
 }
 
 void CommHandler::sendRemoteSignal(MsgType type, const std::vector<uint8_t>& payload) {
@@ -538,7 +559,6 @@ void CommHandler::noteRemoteSignalEnd(uint8_t pid, MsgType type, bool acked) {
         _resyncAwait.clear();  // the running attempt failed; a late ACK of its other packets proves nothing
         return;
     }
-    if (type == MsgType::SIGNAL_STOPPED) _remoteMayPlay = false;
     if (_resyncAwait.erase(pid) > 0 && _resyncAwait.empty()) {
         _remoteDirty = false;
         mc::log::info(Node::Controller, "Remote state resynced (ACKed).");
@@ -576,6 +596,13 @@ void CommHandler::doRemoteResync() {
             sent.emplace_back(sendRemoteSignalLocked(MsgType::SIGNAL_ANCHOR, anchor, reg), reg);
             what += " + SIGNAL_ANCHOR";
         }
+    } else if (!_startingCode.empty() && peerProtocolVersion(Node::Controller) >= 3) {
+        // v3: the organ is still warming up for a play: the remote shows "Spoustim", not "Stav neznamy"/stopped.
+        bool reg = false;
+        sent.emplace_back(sendRemoteSignalLocked(MsgType::SIGNAL_STARTING,
+                                                 std::vector<uint8_t>(_startingCode.begin(), _startingCode.end()), reg),
+                          reg);
+        what = "SIGNAL_STARTING " + _startingCode;
     } else if (_recordingSignalled.load()) {
         // A7: a recording runs. A v1 remote cannot show it (NAK UNKNOWN_MSG), so it gets nothing.
         if (peerProtocolVersion(Node::Controller) < 2) {
@@ -585,13 +612,13 @@ void CommHandler::doRemoteResync() {
         bool reg = false;
         sent.emplace_back(sendRemoteSignalLocked(MsgType::SIGNAL_RECORDING, {}, reg), reg);
         what = "SIGNAL_RECORDING";
-    } else if (_remoteMayPlay) {
+    } else {
+        // Idle: always say so. Since D13 the remote drops to "Stav neznamy" after every BLE (re)connect and waits for
+        // this push; "known to be stopped" before the break no longer counts (bench 2026-12-06: a 12 s BLE drop while
+        // idle left the remote on "Stav neznamy"). One small packet per reconnect.
         bool reg = false;
         sent.emplace_back(sendRemoteSignalLocked(MsgType::SIGNAL_STOPPED, {}, reg), reg);
         what = "SIGNAL_STOPPED";
-    } else {
-        _remoteDirty = false;  // idle and known to be stopped: nothing to tell it
-        return;
     }
     bool all = true;
     for (const auto& [pid, reg] : sent) {
@@ -1878,9 +1905,22 @@ void CommHandler::doPlay(const Command& cmd) {
         _status.set(Node::Software, "playback", std::string("warming up"));
         mc::log::info(Node::Software, "Organ power on, warming up " +
                                           std::to_string(_config.warmupMs) + " ms...");
+        signalStarting(cmd.code);  // v3: "Spoustim" on both screens now, not after the warm-up
         if (!waitInterruptible(_config.warmupMs)) {
+            warmupEnded();
             mc::log::info(Node::Software, "Play " + cmd.code + " superseded during warm-up.");
             _status.set(Node::Software, "playback", std::string("idle"));
+            // A new Play sends its own STARTING/PLAYING; Stop and Abort send STOPPED themselves. Anything else
+            // (StopRecording, link loss, shutdown) must not leave "Spoustim" on the screens.
+            bool nextPlays = false, nextStops = false;
+            {
+                std::lock_guard<std::mutex> lk(_queueMutex);
+                for (const auto& c : _queue) {
+                    nextPlays = nextPlays || c.kind == Command::Kind::Play;
+                    nextStops = nextStops || c.kind == Command::Kind::Stop || c.kind == Command::Kind::Abort;
+                }
+            }
+            if (!nextPlays && !nextStops) sendRemoteSignal(MsgType::SIGNAL_STOPPED);
             return;
         }
     }

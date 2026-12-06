@@ -861,7 +861,7 @@ TEST(comm_pcc1_dead_recorder_does_not_block_idle_off) {
 namespace {
 bool isSignal(MsgType t) {
     return t == MsgType::SIGNAL_PLAYING || t == MsgType::SIGNAL_STOPPED || t == MsgType::SIGNAL_ANCHOR ||
-           t == MsgType::SIGNAL_RECORDING;
+           t == MsgType::SIGNAL_RECORDING || t == MsgType::SIGNAL_STARTING;
 }
 size_t countType(const std::vector<Rx>& log, size_t from, MsgType t) {
     size_t n = 0;
@@ -936,6 +936,132 @@ TEST(comm_p19_drop_mid_song_resends_playing_and_anchor_once) {
     for (size_t i = mark; i < mark2; ++i) if (log[i].type == MsgType::SIGNAL_ANCHOR && log[i].payload == anchorBefore) anchorResent = true;
     CHECK(anchorResent);
     CHECK_EQ(countType(log, mark2, MsgType::SIGNAL_PLAYING), size_t(0));
+}
+
+// v3 (owner 2026-12-06): a play that warms the organ up sends SIGNAL_STARTING <code> at once, then PLAYING. A BLE
+// drop and return inside the warm-up resends STARTING (not STOPPED); the remote is v3.
+TEST(comm_v3_warmup_sends_starting_then_playing) {
+    FakeBase base;
+    base.ble = true;
+    base.remoteProtoVer = 3;
+    status::StatusRegistry reg([] { return int64_t(0); });
+    Config cfg = songConfig();
+    cfg.warmupMs = 2500;
+    CommHandler h(cfg, [] { return fakePorts(); }, reg);
+    h.setMidiSinkForTest([](const std::vector<uint8_t>&) {});
+    CHECK(h.connect(base.path()));
+    std::this_thread::sleep_for(300ms);
+    statusNow(h);
+    const size_t mark = base.log().size();
+    CHECK(!h.playSong("406A").has_value());
+    const bool startingFast = waitFor([&] { return countType(base.log(), mark, MsgType::SIGNAL_STARTING) > 0; }, 400);
+    base.ble = false;                                 // drop inside the warm-up
+    base.remoteMode = FakeBase::RemoteUnreachable;
+    statusNow(h);
+    const size_t mark2 = base.log().size();
+    base.ble = true;
+    base.remoteMode = FakeBase::RemoteAck;
+    statusNow(h);
+    const size_t mark3 = base.log().size();
+    CHECK(waitFor([&] { return countType(base.log(), mark, MsgType::SIGNAL_PLAYING) > 0; }, 15000));
+    auto log = base.log();
+    h.shutdown();
+    dumpSignals(log, mark);
+    CHECK(startingFast);
+    CHECK(lastPayload(log, log.size(), MsgType::SIGNAL_STARTING) == std::vector<uint8_t>({'4', '0', '6', 'A'}));
+    size_t resentStarting = 0, resentStopped = 0;
+    for (size_t i = mark2; i < mark3; ++i) {
+        if (log[i].type == MsgType::SIGNAL_STARTING) ++resentStarting;
+        if (log[i].type == MsgType::SIGNAL_STOPPED) ++resentStopped;
+    }
+    CHECK(resentStarting >= size_t(1));
+    CHECK_EQ(resentStopped, size_t(0));
+    size_t firstStarting = log.size(), firstPlaying = log.size();
+    for (size_t i = mark; i < log.size(); ++i) {
+        if (log[i].type == MsgType::SIGNAL_STARTING && firstStarting == log.size()) firstStarting = i;
+        if (log[i].type == MsgType::SIGNAL_PLAYING && firstPlaying == log.size()) firstPlaying = i;
+    }
+    CHECK(firstStarting < firstPlaying);
+}
+
+// v3: a Stop during the warm-up ends "Spoustim" with SIGNAL_STOPPED and no PLAYING follows.
+TEST(comm_v3_stop_during_warmup_sends_stopped) {
+    FakeBase base;
+    base.ble = true;
+    base.remoteProtoVer = 3;
+    status::StatusRegistry reg([] { return int64_t(0); });
+    Config cfg = songConfig();
+    cfg.warmupMs = 2000;
+    CommHandler h(cfg, [] { return fakePorts(); }, reg);
+    h.setMidiSinkForTest([](const std::vector<uint8_t>&) {});
+    CHECK(h.connect(base.path()));
+    std::this_thread::sleep_for(300ms);
+    statusNow(h);
+    const size_t mark = base.log().size();
+    CHECK(!h.playSong("406A").has_value());
+    std::this_thread::sleep_for(500ms);
+    h.stopSong();
+    std::this_thread::sleep_for(2500ms);
+    auto log = base.log();
+    h.shutdown();
+    dumpSignals(log, mark);
+    CHECK_EQ(countType(log, mark, MsgType::SIGNAL_STARTING), size_t(1));
+    CHECK(countType(log, mark, MsgType::SIGNAL_STOPPED) >= size_t(1));
+    CHECK_EQ(countType(log, mark, MsgType::SIGNAL_PLAYING), size_t(0));
+}
+
+// v3 base + linked v2 remote: the remote would NAK STARTING, so it goes straight to the base only.
+TEST(comm_v3_starting_to_base_when_remote_is_v2) {
+    FakeBase base;
+    base.ble = true;
+    base.protoVer = 3;
+    base.remoteProtoVer = 2;
+    status::StatusRegistry reg([] { return int64_t(0); });
+    Config cfg = songConfig();
+    cfg.warmupMs = 1000;
+    CommHandler h(cfg, [] { return fakePorts(); }, reg);
+    h.setMidiSinkForTest([](const std::vector<uint8_t>&) {});
+    CHECK(h.connect(base.path()));
+    std::this_thread::sleep_for(300ms);
+    statusNow(h);
+    const size_t mark = base.log().size();
+    CHECK(!h.playSong("406A").has_value());
+    CHECK(waitFor([&] { return countType(base.log(), mark, MsgType::SIGNAL_PLAYING) > 0; }, 15000));
+    auto log = base.log();
+    h.shutdown();
+    size_t toBase = 0;
+    for (size_t i = mark; i < log.size(); ++i)
+        if (log[i].type == MsgType::SIGNAL_STARTING && log[i].dest == ADDR_BASE) ++toBase;
+    CHECK_EQ(countType(log, mark, MsgType::SIGNAL_STARTING), size_t(0));
+    CHECK_EQ(toBase, size_t(1));
+}
+
+// Bench 2026-12-06: a BLE drop while the PC is idle. The remote shows "Stav neznamy" after every reconnect (D13), so
+// the 0->1 edge sends SIGNAL_STOPPED once even though the remote was told "stopped" before; a later status sends nothing.
+TEST(comm_p19_drop_while_idle_resends_stopped_once) {
+    FakeBase base;
+    base.ble = true;
+    status::StatusRegistry reg([] { return int64_t(0); });
+    Config cfg = testConfig();
+    CommHandler h(cfg, [] { return fakePorts(); }, reg);
+    CHECK(h.connect(base.path()));
+    std::this_thread::sleep_for(300ms);
+    statusNow(h);                                    // PC start: STOPPED, ACKed -> clean
+    statusNow(h);
+    base.ble = false;
+    base.remoteMode = FakeBase::RemoteUnreachable;
+    statusNow(h);
+    const size_t mark = base.log().size();
+    base.ble = true;
+    base.remoteMode = FakeBase::RemoteAck;
+    statusNow(h);
+    const size_t mark2 = base.log().size();
+    statusNow(h);
+    auto log = base.log();
+    h.shutdown();
+    dumpSignals(log, 0);
+    CHECK_EQ(countType(log, mark, MsgType::SIGNAL_STOPPED), size_t(1));
+    CHECK_EQ(countType(log, mark2, MsgType::SIGNAL_STOPPED), size_t(0));
 }
 
 // NAK UNREACHABLE leaves the remote dirty: every further ble=1 status tries once more until it is ACKed.
@@ -1015,8 +1141,9 @@ TEST(comm_signal_nak_busy_gives_up_after_the_retry_budget) {
     CHECK_EQ(countType(log, m2, MsgType::SIGNAL_STOPPED), size_t(1));
 }
 
-// An idle remote that knows it is stopped gets nothing on a ble edge; a STOPPED lost on the air is re-sent once.
-TEST(comm_p19_idle_clean_gets_nothing_lost_stopped_is_resent) {
+// An idle remote gets one SIGNAL_STOPPED on a ble edge (since 2026-12-06: the remote shows "Stav neznamy" after every
+// reconnect, D13, so "it already knows" no longer holds); a STOPPED lost on the air is re-sent once.
+TEST(comm_p19_idle_edge_resends_stopped_lost_stopped_is_resent) {
     FakeBase base;
     base.ble = true;
     status::StatusRegistry reg([] { return int64_t(0); });
@@ -1030,9 +1157,10 @@ TEST(comm_p19_idle_clean_gets_nothing_lost_stopped_is_resent) {
     base.ble = false;
     statusNow(h);
     const size_t m1 = base.log().size();
-    base.ble = true;                                  // edge, but idle and clean
+    base.ble = true;                                  // edge while idle
     statusNow(h);
     const size_t idleSignals = countSignals(base.log(), m1);
+    const size_t idleStopped = countType(base.log(), m1, MsgType::SIGNAL_STOPPED);
     CHECK(!h.playSong("406A").has_value());
     CHECK(waitFor([&] { return h.isPlaying(); }, 5000));
     std::this_thread::sleep_for(300ms);
@@ -1048,7 +1176,8 @@ TEST(comm_p19_idle_clean_gets_nothing_lost_stopped_is_resent) {
     h.shutdown();
     dumpSignals(log, 0);
     CHECK_EQ(startStopped, size_t(1));
-    CHECK_EQ(idleSignals, size_t(0));
+    CHECK_EQ(idleSignals, size_t(1));
+    CHECK_EQ(idleStopped, size_t(1));
     CHECK_EQ(countType(log, m2, MsgType::SIGNAL_STOPPED), size_t(1));
     CHECK_EQ(countSignals(log, m3), size_t(0));
 }

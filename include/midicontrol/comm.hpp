@@ -261,8 +261,11 @@ private:
     void signalRecordingStarted();
     void signalRecordingEnded(bool remoteToo);  // idempotent
     void sendBaseSignal(mc::protocol::MsgType type);  // SIGNAL_* straight to a protocol v2 base
+    void signalStarting(const std::string& code);     // v3: SIGNAL_STARTING at the start of the organ warm-up
+    void warmupEnded();
     std::atomic<bool> _recordingSignalled{false};  // SIGNAL_RECORDING went out and its end is still owed
-    bool _recordingRemoteSent = false;             // _resyncMutex: the remote got that SIGNAL_RECORDING
+    bool _recordingRemoteSent = false;
+    std::string _startingCode;  // _resyncMutex: code of the play whose organ warm-up runs (v3 resync), empty = none             // _resyncMutex: the remote got that SIGNAL_RECORDING
     std::mutex _recordThreadMutex;
     std::thread _recordThread;
     bool recorderAliveLocked();  // _recorderMutex held; forgets a recorder that exited on its own
@@ -365,7 +368,6 @@ private:
     std::mutex _resyncMutex;
     bool _remoteDirty = true;
     std::optional<uint16_t> _lastRemoteBootId;  // A2: remote boot id of the current ble=1 stretch (under _resyncMutex)
-    bool _remoteMayPlay = true;      // the remote may think a song plays (cleared by an ACKed SIGNAL_STOPPED)
     std::set<uint8_t> _resyncAwait;  // pids of the current resync attempt
     std::string _lastAnchor;         // last SIGNAL_ANCHOR label of the current song
     bool _signalInfoSent = false;    // _lastSignalInfo went out (false: waits for a v2 remote)
