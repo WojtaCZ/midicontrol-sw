@@ -1637,14 +1637,32 @@ bool CommHandler::waitInterruptible(int ms) {
     while (true) {
         _hbControl.store(steadyMs());
         const auto slice = std::min(deadline, Clock::now() + std::chrono::seconds(1));
+        bool resync = false;
         bool interrupted = _queueCv.wait_until(lk, slice, [&] {
             for (const auto& c : _queue) {
+                if (c.kind == Command::Kind::RemoteResync) resync = true;
                 // Stale Finished, the startup check and the idle check don't interrupt a warm-up.
                 if (c.kind != Command::Kind::Finished && c.kind != Command::Kind::StartupReset &&
                     c.kind != Command::Kind::IdleOff && c.kind != Command::Kind::RemoteResync) return true;
             }
-            return false;
+            return resync;
         });
+        if (resync) {
+            // v3: a BLE return inside the warm-up resyncs now (SIGNAL_STARTING), not after it (that sent PLAYING
+            // and left the remote on "Stav neznamy" for the rest of the warm-up). Runs without the queue lock.
+            for (auto it = _queue.begin(); it != _queue.end();) {
+                it = it->kind == Command::Kind::RemoteResync ? _queue.erase(it) : std::next(it);
+            }
+            lk.unlock();
+            doRemoteResync();
+            lk.lock();
+            for (const auto& c : _queue) {
+                if (c.kind != Command::Kind::Finished && c.kind != Command::Kind::StartupReset &&
+                    c.kind != Command::Kind::IdleOff && c.kind != Command::Kind::RemoteResync) return false;
+            }
+            if (Clock::now() >= deadline) return true;
+            continue;
+        }
         if (interrupted) return false;
         if (Clock::now() >= deadline) return true;
     }

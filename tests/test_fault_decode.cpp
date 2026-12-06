@@ -72,6 +72,16 @@ TEST(fault_parser_bfar_hidden_without_valid_bit) {
     CHECK_EQ(f->mmfar, uint32_t(0));
 }
 
+// The base's wdg canary fault (fault::Kind::STACK_OVERFLOW, bench 8.7) prints "STACK_OVERFLOW #n ...".
+TEST(fault_parser_stack_overflow_kind) {
+    BaseFaultParser p;
+    CHECK(p.feed(fl("STACK_OVERFLOW #3 pc=0x0800f482 lr=0x08005678 code 0")));
+    auto f = p.take();
+    CHECK(f.has_value());
+    CHECK_EQ(f->kind, std::string("STACK_OVERFLOW"));
+    CHECK_EQ(f->count, uint32_t(3));
+}
+
 TEST(fault_parser_record_time_line_then_take) {
     BaseFaultParser p;
     CHECK(p.feed(fl("HARDFAULT #2 pc=0x08001234 lr=0x08005678 code 0")));

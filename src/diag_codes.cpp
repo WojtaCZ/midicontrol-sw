@@ -10,8 +10,8 @@ namespace pd = mc::protocol::diag;
 
 namespace {
 const char* faultKind(uint32_t k) {
-    // The remote's FAULT arg uses the base's fault::Kind numbering; it emits kind 1 for both HardFault and NMI (told
-    // apart by the ipsr detail, 3 or 2). A remote loop stall is its own record (LOOP_STALL), see decode().
+    // The remote's FAULT arg uses the base's fault::Kind numbering (fault.hpp in both firmwares): 7 = NMI and
+    // 8 = STACK_OVERFLOW (watchdog canary) since 2026-12-05. A remote loop stall is its own record (LOOP_STALL), see decode().
     switch (k) {
         case 1: return "HARDFAULT";
         case 2: return "MEMMANAGE";
@@ -19,6 +19,8 @@ const char* faultKind(uint32_t k) {
         case 4: return "USAGEFAULT";
         case 5: return "ERROR";
         case 6: return "LOOP_STALL";
+        case 7: return "NMI";
+        case 8: return "STACK_OVERFLOW";
     }
     return "UNKNOWN";
 }

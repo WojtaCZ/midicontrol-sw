@@ -51,7 +51,7 @@ Source: audit/OWNER-ANSWERS.md, plans/2026-11-16-owner-answers-impl.md, plans/20
 - E1 DONE (superseded): the manual was rewritten as a simplified manual (dde5c03); `grep TODO docs/manual/docs` finds no markers. The old per-file M-* list no longer applies (files ovladac/postupy/zakladna/... are gone).
 
 ### Open
-- Bench (owner): B2 stop during a remote update; B13 freeze test below; B7 in the real Docker deployment (hostname accepted).
+- Bench B2 stop during a remote update: PASS 2026-12-06 (BENCH 8.6; update finished, exit 128 s after SIGTERM). Bench (owner): B13 freeze test below; B7 in the real Docker deployment (hostname accepted).
 - B7 doc drift and facts/pc.md SIGNAL_RECORDING: checked 2026-11-23, both docs already correct.
 
 ### B12 Cleanup leftovers (Q2-32)

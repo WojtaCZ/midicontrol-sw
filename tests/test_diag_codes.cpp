@@ -66,6 +66,19 @@ TEST(diagresp_fault_detail_folded) {
     CHECK_EQ(e.fault->xpsr, uint32_t(0x61000000));
 }
 
+// Bench 8.7 (2026-12-06): the remote's forced NMI / stack overflow arrive as FAULT kind 7 / 8, not UNKNOWN.
+TEST(diagresp_fault_kind_nmi_and_stack_overflow) {
+    for (auto [arg, name] : {std::pair<uint32_t, const char*>{7, "NMI"}, {8, "STACK_OVERFLOW"}}) {
+        auto v = resp(2, 5, {{0, 2, 1, 900, arg},
+                             {1, 3, 1, 900, 0x0800a72c}, {2, 3, 1, 900, 0x08005678}, {3, 3, 1, 900, 0x61000000}, {4, 3, 1, 900, 3}});
+        auto d = decodeDiagResp(v.data(), v.size(), 5);
+        CHECK(d.has_value());
+        CHECK_EQ(d->entries.size(), size_t(1));
+        CHECK(d->entries[0].fault.has_value());
+        CHECK_EQ(d->entries[0].fault->kind, std::string(name));
+    }
+}
+
 // The remote's recordFatal(LOOP_STALL): LOOP_STALL(pc) + 4 x FAULT_DETAIL (pc, lr, xpsr, ipsr), all level ERROR (1).
 TEST(diagresp_loop_stall_is_a_fault_with_details) {
     auto v = resp(9, 6, {{0, 1, 3, 10, 0x08},  // BOOT

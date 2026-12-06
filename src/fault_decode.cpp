@@ -40,7 +40,7 @@ bool field(const std::string& s, const char* key, uint32_t& out) {
 }
 
 bool isKind(const std::string& w) {
-    static const char* k[] = {"HARDFAULT", "MEMMANAGE", "BUSFAULT", "USAGEFAULT", "ERROR", "LOOP_STALL", "UNKNOWN", "NMI"};
+    static const char* k[] = {"HARDFAULT", "MEMMANAGE", "BUSFAULT", "USAGEFAULT", "ERROR", "LOOP_STALL", "UNKNOWN", "NMI", "STACK_OVERFLOW"};
     for (const char* x : k)
         if (w == x) return true;
     return false;
