@@ -67,6 +67,7 @@ Source: audit/OWNER-ANSWERS.md, plans/2026-11-16-owner-answers-impl.md, plans/20
 
 ### E4 Refresh the test matrix's last-result column (Q3-5)
 - `audit/test-matrix.md` is not in the repo (audit/ holds only findings/). After the phases, run `midicontrol_tests`, both fw host tests, both sim flow sets and refresh each row; hardware rows stay "bench". Do last.
+- DONE 2026-12-06 (plan 7.2): column refreshed from PC ctest 5/5, base+remote host ctest 4/4 and 6/6 (incl. sim_flows), bootloader 2/2, basetest offline 41, bletest offline 14, systest offline+virtual 21 + slow 2, all pass; `matrix.py --check` 21 markers, 0 unknown. Bench parts keep step-2 values unless dated. Note: matrix.py's default matrix path is the old mount path, pass `--matrix`.
 
 ### Cross-repo index
 - Protocol A1-A9: midicontrol-protocol/TODO.md. Base: midicontrol-fw/TODO.md. Remote: midicontroller-fw/TODO.md. PC: this file. E3: both fw TODO.md.
