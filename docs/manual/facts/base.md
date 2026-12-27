@@ -77,7 +77,7 @@ Info pages (any key goes back; src/menu.cpp:477-531, :206-218):
 
 - SSR on PA4, off after every reset (also after watchdog/fault reset) (src/base.cpp:19-22). Switched on/off by the menu checkbox "Napajeni varhan" or by the PC (SET_CURRENT, src/router.cpp:361-368). The Current LED follows.
 - The PC normally switches it on at Play and runs the idle-off policy (PC side, see pc.md). Base backstop: SSR on and no valid PC packet for 2 hours = All Notes Off and SSR off; any PC packet restarts the 2 h; switching the SSR on restarts it too (src/router.cpp:532-537, src/logic/router_core.hpp:107-126).
-- PC lost (no valid PC packet for 6 s): SSR off, All Notes Off (CC120 and CC123), overlay "Odpojeno" (src/router.cpp:521-530; proto:inc/protocol/constants.hpp:42-43).
+- PC lost (no valid PC packet for 6 s): All Notes Off (CC120 and CC123) at once, SSR off at once, overlay "Odpojeno". Build options of the firmware can delay the SSR off (`PC_LOSS_SSR_OFF_DELAY_S`, 0-7199 s, cancelled when the PC returns) or leave it out (`PC_LOSS_SSR_OFF=OFF`); the defaults are what the manual describes. A pulled USB cable takes the base's power, so the organ goes off at once (src/router.cpp `logChanges()`, src/logic/recovery.hpp; proto:inc/protocol/constants.hpp:42-43).
 - At every start (power-on and any reset) the base sends All Notes Off (CC123 and CC120, 16 channels) on DIN, about 32 ms, before the PC can send anything (src/main.cpp after `midi::init()`).
 - Power cut/power-up: SSR off, display splash, settings (LED, Ident. MIDI, remote address) kept; organ power state NOT kept (see above). Pending songs are not resumed.
 
