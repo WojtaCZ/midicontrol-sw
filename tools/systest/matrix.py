@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MATRIX = Path(sys.argv[sys.argv.index("--matrix") + 1]) if "--matrix" in sys.argv else HERE.parents[1] / "audit" / "test-matrix.md"
 if not MATRIX.exists():
-    MATRIX = Path("/workspaces/MIDICONTROL-b81bba4a/audit/test-matrix.md")
+    MATRIX = Path("/workspace/midicontrol-bench/audit/test-matrix.md")
 
 
 def markers():

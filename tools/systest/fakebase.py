@@ -13,7 +13,7 @@ import threading
 import time
 import tty
 
-MAIN_BASETEST = "/workspaces/MIDICONTROL-b81bba4a/midicontrol-fw/tools/basetest"
+MAIN_BASETEST = "/workspace/midicontrol-fw/tools/basetest"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 

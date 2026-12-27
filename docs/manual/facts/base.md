@@ -1,7 +1,7 @@
 # Facts: BASE unit ("zakladna") and church indicator ("tabule")
 
 Source: repo midicontrol-fw (branch audit/step4-manual), checked 2026-11-16. Paths are relative to
-`/workspaces/MIDICONTROL-b81bba4a/midicontrol-fw/` unless prefixed (`boot:` = `bootloader/`, `proto:` = `lib/protocol/`).
+`/workspace/midicontrol-fw/` unless prefixed (`boot:` = `bootloader/`, `proto:` = `lib/protocol/`).
 Screen text is Czech without diacritics, quoted verbatim. Rule: code wins over docs; disagreements are in the last two sections.
 Nothing was run on hardware. The bench has no church indicator (the SSR is only an LED there; docs/HARDWARE.md).
 

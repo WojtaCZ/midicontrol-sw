@@ -6,7 +6,7 @@ requirements (SYS-*), the owner decisions D1-D31, the gap list in sec. 6 and the
 `midicontrol-fw/docs/HARDWARE.md` (base) and `midicontroller-fw/docs/HARDWARE.md` (remote). Read
 `.trail/learnings/` in the repo you work in before you explore.
 
-Workspace layout (`/workspaces/MIDICONTROL-*`):
+Workspace layout (repos side by side, `/workspace` in the dev container):
 
 | Directory | What it is |
 |---|---|

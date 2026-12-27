@@ -8,7 +8,7 @@
 ## Re-export the pictures (one command per source)
 
 ```sh
-M=/workspaces/MIDICONTROL-b81bba4a          # repos side by side
+M=/workspace          # repos side by side
 $M/midicontroller-fw/tools/screens/export.sh $M/midicontrol-sw/docs/manual/docs/img/screens/remote
 $M/midicontrol-fw/tools/screens/export.sh    $M/midicontrol-sw/docs/manual/docs/img/screens/base
 ```
